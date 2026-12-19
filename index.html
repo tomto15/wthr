@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toms Wetter – Hannover & Steinhuder Meer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chart.js für den interaktiven 24h-Verlauf -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        anthracite: {
+                            950: '#111214',
+                            900: '#17181B',
+                            850: '#1D1F23',
+                            800: '#24272C',
+                            700: '#32363E',
+                            600: '#454A54',
+                        },
+                        amberwarm: {
+                            300: '#E8BC7C',
+                            400: '#D9A154',
+                            500: '#C68838',
+                        },
+                        sage: {
+                            300: '#A3BEA9',
+                            400: '#7D9E85',
+                            500: '#5F7F67',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #111214;
+            color: #ECEEF2;
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        /* Sanfte Karten-Optik */
+        .weather-card {
+            background: linear-gradient(145deg, #1D1F23 0%, #17181B 100%);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45);
+        }
+        .weather-card-hover {
+            transition: transform 0.2s ease, border-color 0.2s ease;
+        }
+        .weather-card-hover:hover {
+            border-color: rgba(217, 161, 84, 0.28);
+            transform: translateY(-2px);
+        }
+        /* Dezentere Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #17181B;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #32363E;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #454A54;
+        }
+        .tab-active {
+            background-color: #D9A154;
+            color: #111214;
+            font-weight: 600;
+        }
+        .spin-slow {
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-amberwarm-400/30 selection:text-amberwarm-300">
+
+    <!-- Header & Navigation -->
+    <header class="sticky top-0 z-30 backdrop-blur-md bg-anthracite-950/85 border-b border-white/5">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amberwarm-400/15 border border-amberwarm-400/30 flex items-center justify-center text-amberwarm-400">
+                    <i data-lucide="compass" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-semibold tracking-tight text-white flex items-center gap-2">
+                        Toms Wetter
+                        <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-sage-400/15 text-sage-300 border border-sage-400/25">Live</span>
+                    </h1>
+                    <p class="text-xs text-neutral-400">Hannover Nordstadt / Linden-Nord &amp; Steinhuder Meer</p>
+                </div>
+            </div>
+
+            <!-- Standort-Umschalter & Aktionen -->
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex p-1 rounded-xl bg-anthracite-850 border border-white/5" role="group" aria-label="Standort wählen">
+                    <button id="btn-loc-hannover" onclick="switchLocation('hannover')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm transition-all tab-active">
+                        Hannover-Nordstadt
+                    </button>
+                    <button id="btn-loc-steinhude" onclick="switchLocation('steinhude')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm text-neutral-300 hover:text-white transition-all">
+                        Steinhuder Meer
+                    </button>
+                </div>
+
+                <button id="btn-refresh" onclick="fetchAllWeather()" title="Wetterdaten aktualisieren" class="p-2 rounded-xl bg-anthracite-850 border border-white/5 text-neutral-300 hover:text-amberwarm-300 hover:border-amberwarm-400/30 transition-all">
+                    <i id="refresh-icon" data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+
+                <button onclick="openAssumptionsModal()" title="Berechnungsgrundlagen anzeigen" class="px-3 py-2 rounded-xl bg-anthracite-850 border border-white/5 text-xs font-medium text-neutral-300 hover:text-white hover:border-white/15 transition-all flex items-center gap-1.5">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-amberwarm-400"></i>
+                    <span class="hidden sm:inline">Annahmen</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hauptinhalt -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- Fehler-Banner (standardmäßig versteckt, keine Demo-Daten) -->
+        <div id="error-banner" class="hidden rounded-2xl bg-red-950/50 border border-red-500/30 p-4 flex items-start gap-3">
+            <i data-lucide="alert-triangle" class="w-5 h-5 text-red-400 shrink-0 mt-0.5"></i>
+            <div class="flex-1">
+                <h3 class="text-sm font-semibold text-red-200">Open-Meteo API aktuell nicht erreichbar</h3>
+                <p id="error-message" class="text-xs text-red-300/90 mt-1">Es konnten keine Live-Wetterdaten abgerufen werden. Aus Transparenzgründen werden keine erfundenen Demo-Daten angezeigt.</p>
+                <button onclick="fetchAllWeather()" class="mt-3 px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-medium transition-colors">
+                    Erneut versuchen
+                </button>
+            </div>
+        </div>
+
+        <!-- Ladezustand -->
+        <div id="loading-state" class="weather-card rounded-2xl p-12 flex flex-col items-center justify-center text-center gap-3">
+            <i data-lucide="loader-2" class="w-8 h-8 text-amberwarm-400 animate-spin"></i>
+            <p class="text-sm text-neutral-300">Lade Live-Wetterdaten von Open-Meteo (DWD ICON / ECMWF)…</p>
+            <p class="text-xs text-neutral-500">Hannover-Nordstadt (52.385, 9.718) &amp; Steinhuder Meer (52.456, 9.335)</p>
+        </div>
+
+        <!-- Dashboard-Inhalt (erscheint nach erfolgreichem API-Abruf) -->
+        <div id="dashboard-content" class="hidden space-y-6">
+
+            <!-- 1. Hero-Bereich: Aktuelles Wetter -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- Hauptkarte -->
+                <div class="lg:col-span-5 weather-card rounded-2xl p-6 flex flex-col justify-between relative overflow-hidden">
+                    <div class="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-amberwarm-400/10 blur-3xl pointer-events-none"></div>
+                    <div class="flex items-start justify-between relative z-10">
+                        <div>
+                            <div class="flex items-center gap-2 text-amberwarm-300 text-xs font-medium uppercase tracking-wider">
+                                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                                <span id="current-location-name">Hannover-Nordstadt</span>
+                            </div>
+                            <div class="mt-3 flex items-baseline gap-2">
+                                <span id="current-temp" class="text-6xl font-light tracking-tight text-white">--°</span>
+                                <span class="text-lg text-neutral-400">C</span>
+                            </div>
+                            <p id="current-condition" class="text-base text-neutral-200 font-medium mt-1">--</p>
+                            <p class="text-xs text-neutral-400 mt-1">
+                                Gefühlt wie <span id="current-apparent" class="text-neutral-200 font-medium">--°C</span> · Min/Max heute: <span id="today-minmax" class="text-neutral-200">--° / --°</span>
+                            </p>
+                        </div>
+                        <div id="current-weather-icon" class="w-16 h-16 rounded-2xl bg-anthracite-800/80 border border-white/5 flex items-center justify-center text-amberwarm-300">
+                            <i data-lucide="sun" class="w-9 h-9"></i>
+                        </div>
+                    </div>
+
+                    <!-- Sonnenzeiten & Quick-Stats -->
+                    <div class="mt-6 pt-4 border-t border-white/5 flex flex-wrap items-center justify-between gap-4 text-xs text-neutral-400 relative z-10">
+                        <div class="flex items-center gap-4">
+                            <span class="flex items-center gap-1.5"><i data-lucide="sunrise" class="w-4 h-4 text-amberwarm-400"></i> <span id="sun-rise">--:--</span></span>
+                            <span class="flex items-center gap-1.5"><i data-lucide="sunset" class="w-4 h-4 text-amberwarm-500"></i> <span id="sun-set">--:--</span></span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-sage-300">
+                            <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+                            <span>Bewölkung: <strong id="current-cloud">--%</strong></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Detail-Metriken Grid -->
+                <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                    <!-- Wind & Kompass -->
+                    <div class="weather-card rounded-2xl p-4 flex flex-col justify-between">
+                        <div class="flex items-center justify-between text-xs text-neutral-400">
+                            <span>Wind &amp; Böen</span>
+                            <i data-lucide="wind" class="w-4 h-4 text-sage-400"></i>
+                        </div>
+                        <div class="my-2 flex items-center justify-between">
+                            <div>
+                                <div class="text-xl font-semibold text-white"><span id="current-wind">--</span> <span class="text-xs font-normal text-neutral-400">km/h</span></div>
+                                <div class="text-[11px] text-amberwarm-300 mt-0.5">Böen: <span id="current-gusts">--</span> km/h</div>
+                            </div>
+                            <div class="w-10 h-10 rounded-full bg-anthracite-800 border border-white/10 flex items-center justify-center relative" title="Windrichtung">
+                                <span id="wind-dir-label" class="sr-only">N</span>
+                                <div id="wind-arrow" class="transition-transform duration-500 text-amberwarm-400">
+                                    <i data-lucide="navigation-2" class="w-5 h-5"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-[11px] text-neutral-400">Aus <span id="current-wind-dir" class="text-neutral-200 font-medium">--</span> (<span id="current-wind-knots">--</span> kt)</div>
+                    </div>
+
+                    <!-- Niederschlag -->
+                    <div class="weather-card rounded-2xl p-4 flex flex-col justify-between">
+                        <div class="flex items-center justify-between text-xs text-neutral-400">
+                            <span>Niederschlag</span>
+                            <i data-lucide="cloud-rain" class="w-4 h-4 text-sage-400"></i>
+                        </div>
+                        <div class="my-2">
+                            <div class="text-xl font-semibold text-white"><span id="current-precip-prob">--</span> <span class="text-xs font-normal text-neutral-400">%</span></div>
+                            <div class="text-[11px] text-neutral-400 mt-0.5">Menge aktuell: <span id="current-precip" class="text-neutral-200">-- mm</span></div>
+                        </div>
+                        <div class="text-[11px] text-neutral-500">Nächste Stunde</div>
+                    </div>
+
+                    <!-- Luftfeuchtigkeit -->
+                    <div class="weather-card rounded-2xl p-4 flex flex-col justify-between">
+                        <div class="flex items-center justify-between text-xs text-neutral-400">
+                            <span>Luftfeuchte</span>
+                            <i data-lucide="droplets" class="w-4 h-4 text-sage-400"></i>
+                        </div>
+                        <div class="my-2">
+                            <div class="text-xl font-semibold text-white"><span id="current-humidity">--</span> <span class="text-xs font-normal text-neutral-400">%</span></div>
+                        </div>
+                        <div id="humidity-desc" class="text-[11px] text-neutral-400">--</div>
+                    </div>
+
+                    <!-- Luftdruck -->
+                    <div class="weather-card rounded-2xl p-4 flex flex-col justify-between">
+                        <div class="flex items-center justify-between text-xs text-neutral-400">
+                            <span>Luftdruck</span>
+                            <i data-lucide="gauge" class="w-4 h-4 text-amberwarm-400"></i>
+                        </div>
+                        <div class="my-2">
+                            <div class="text-xl font-semibold text-white"><span id="current-pressure">--</span> <span class="text-xs font-normal text-neutral-400">hPa</span></div>
+                        </div>
+                        <div id="pressure-desc" class="text-[11px] text-neutral-400">Normaldruck (MSL)</div>
+                    </div>
+
+                    <!-- UV-Index -->
+                    <div class="weather-card rounded-2xl p-4 flex flex-col justify-between">
+                        <div class="flex items-center justify-between text-xs text-neutral-400">
+                            <span>UV-Index</span>
+                            <i data-lucide="sun-medium" class="w-4 h-4 text-amberwarm-400"></i>
+                        </div>
+                        <div class="my-2">
+                            <div class="text-xl font-semibold text-white"><span id="current-uv">--</span></div>
+                        </div>
+                        <div id="uv-desc" class="text-[11px] text-neutral-400">--</div>
+                    </div>
+
+                    <!-- Goldene Stunde Quick-Card -->
+                    <div class="weather-card rounded-2xl p-4 flex flex-col justify-between border-amberwarm-400/20">
+                        <div class="flex items-center justify-between text-xs text-amberwarm-300">
+                            <span>Licht (Foto)</span>
+                            <i data-lucide="camera" class="w-4 h-4 text-amberwarm-400"></i>
+                        </div>
+                        <div class="my-1.5 space-y-1 text-[11px]">
+                            <div class="flex justify-between">
+                                <span class="text-neutral-400">Golden (Abend):</span>
+                                <span id="quick-golden" class="text-amberwarm-300 font-medium">--:--</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-neutral-400">Blaue Stunde:</span>
+                                <span id="quick-blue" class="text-neutral-200 font-medium">--:--</span>
+                            </div>
+                        </div>
+                        <div class="text-[10px] text-neutral-500">Berechnet aus Sunset</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. Personalisierte Aktivitäts-Scores -->
+            <section>
+                <div class="flex items-center justify-between mb-3.5">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">Deine Aktivitäts-Scores</h2>
+                        <p class="text-xs text-neutral-400">Live &amp; transparent berechnet für Hannover-Nordstadt &amp; Steinhuder Meer</p>
+                    </div>
+                    <button onclick="openAssumptionsModal()" class="text-xs text-amberwarm-300 hover:text-amberwarm-400 underline underline-offset-4 transition-colors">
+                        Schwellenwerte prüfen
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <!-- Laufen -->
+                    <article id="card-run" class="weather-card weather-card-hover rounded-2xl p-5 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-sage-400/15 text-sage-300 flex items-center justify-center">
+                                        <i data-lucide="footprints" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-sm font-semibold text-white">Laufen</h3>
+                                        <p class="text-[11px] text-neutral-400">Halbmarathon-Training</p>
+                                    </div>
+                                </div>
+                                <span id="score-run-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-anthracite-800 text-neutral-300">--/10</span>
+                            </div>
+                            <p id="score-run-reason" class="text-xs text-neutral-300 leading-relaxed mt-3.5">--</p>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-neutral-400">
+                            <span>Ideal: 5–15 °C</span>
+                            <span id="score-run-meta">Hannover</span>
+                        </div>
+                    </article>
+
+                    <!-- Fahrrad-Pendeln -->
+                    <article id="card-bike" class="weather-card weather-card-hover rounded-2xl p-5 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-amberwarm-400/15 text-amberwarm-300 flex items-center justify-center">
+                                        <i data-lucide="bike" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-sm font-semibold text-white">Fahrrad-Pendeln</h3>
+                                        <p class="text-[11px] text-neutral-400">Nordstadt ↔ Linden-Nord</p>
+                                    </div>
+                                </div>
+                                <span id="score-bike-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-anthracite-800 text-neutral-300">--/10</span>
+                            </div>
+                            <p id="score-bike-reason" class="text-xs text-neutral-300 leading-relaxed mt-3.5">--</p>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-neutral-400">
+                            <span>Böen-Warnung ab 30 km/h</span>
+                            <span id="score-bike-meta">Hannover</span>
+                        </div>
+                    </article>
+
+                    <!-- Kitesurfen (Steinhuder Meer) -->
+                    <article id="card-kite" class="weather-card weather-card-hover rounded-2xl p-5 flex flex-col justify-between border-sage-400/20">
+                        <div>
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-sage-400/15 text-sage-300 flex items-center justify-center">
+                                        <i data-lucide="waves" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-sm font-semibold text-white">Kitesurfen</h3>
+                                        <p class="text-[11px] text-neutral-400">Steinhuder Meer (Live-Spot)</p>
+                                    </div>
+                                </div>
+                                <span id="score-kite-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-anthracite-800 text-neutral-300">--</span>
+                            </div>
+                            <div class="mt-3 flex items-baseline gap-2">
+                                <span id="kite-wind-kt" class="text-2xl font-semibold text-white">-- kt</span>
+                                <span class="text-xs text-amberwarm-300">Böen <span id="kite-gusts-kt">-- kt</span></span>
+                            </div>
+                            <p id="score-kite-reason" class="text-xs text-neutral-300 leading-relaxed mt-2">--</p>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-neutral-400">
+                            <span id="kite-gust-ratio">Böen-Faktor: --</span>
+                            <button onclick="switchLocation('steinhude')" class="text-sage-300 hover:underline">Spot öffnen →</button>
+                        </div>
+                    </article>
+
+                    <!-- Fotografie (Fujifilm) -->
+                    <article id="card-photo" class="weather-card weather-card-hover rounded-2xl p-5 md:col-span-2 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-amberwarm-400/15 text-amberwarm-300 flex items-center justify-center">
+                                        <i data-lucide="aperture" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-sm font-semibold text-white">Fotografie (Fujifilm / Street &amp; Night)</h3>
+                                        <p class="text-[11px] text-neutral-400">Lichtstimmung, Bewölkung &amp; Wetterschutz</p>
+                                    </div>
+                                </div>
+                                <span id="score-photo-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-anthracite-800 text-neutral-300">--/10</span>
+                            </div>
+                            <p id="score-photo-reason" class="text-xs text-neutral-300 leading-relaxed mt-3">--</p>
+                            <div class="mt-3.5 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                                <div class="rounded-xl bg-anthracite-850/90 border border-white/5 p-2.5">
+                                    <div class="text-[10px] text-neutral-400">Golden Hour (Morgen)</div>
+                                    <div id="photo-golden-am" class="text-amberwarm-300 font-medium mt-0.5">--:--</div>
+                                </div>
+                                <div class="rounded-xl bg-anthracite-850/90 border border-white/5 p-2.5">
+                                    <div class="text-[10px] text-neutral-400">Golden Hour (Abend)</div>
+                                    <div id="photo-golden-pm" class="text-amberwarm-300 font-medium mt-0.5">--:--</div>
+                                </div>
+                                <div class="rounded-xl bg-anthracite-850/90 border border-white/5 p-2.5">
+                                    <div class="text-[10px] text-neutral-400">Blaue Stunde (Abend)</div>
+                                    <div id="photo-blue-pm" class="text-neutral-200 font-medium mt-0.5">--:--</div>
+                                </div>
+                                <div class="rounded-xl bg-anthracite-850/90 border border-white/5 p-2.5">
+                                    <div class="text-[10px] text-neutral-400">Wolkenbedeckung</div>
+                                    <div id="photo-clouds" class="text-sage-300 font-medium mt-0.5">--%</div>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- Balkon / Sonne -->
+                    <article id="card-balcony" class="weather-card weather-card-hover rounded-2xl p-5 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-amberwarm-400/15 text-amberwarm-300 flex items-center justify-center">
+                                        <i data-lucide="coffee" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-sm font-semibold text-white">Balkon / Sonne</h3>
+                                        <p class="text-[11px] text-neutral-400">Entspannen &amp; Licht</p>
+                                    </div>
+                                </div>
+                                <span id="score-balcony-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-anthracite-800 text-neutral-300">--</span>
+                            </div>
+                            <p id="score-balcony-reason" class="text-xs text-neutral-300 leading-relaxed mt-3.5">--</p>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-neutral-400">
+                            <span>Abhängig von Bewölkung &amp; Temp.</span>
+                            <span id="score-balcony-meta">Hannover</span>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- 3. Interaktive 24-Stunden-Vorhersage -->
+            <section class="weather-card rounded-2xl p-5 sm:p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">24-Stunden-Verlauf</h2>
+                        <p class="text-xs text-neutral-400">Interaktiver Verlauf für <span id="chart-location-label" class="text-neutral-200">Hannover-Nordstadt</span></p>
+                    </div>
+                    <div class="inline-flex p-1 rounded-xl bg-anthracite-850 border border-white/5 self-start sm:self-auto">
+                        <button id="chart-btn-temp" onclick="updateChartMode('temp')" class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all tab-active">Temperatur</button>
+                        <button id="chart-btn-rain" onclick="updateChartMode('rain')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-300 hover:text-white transition-all">Regen %</button>
+                        <button id="chart-btn-wind" onclick="updateChartMode('wind')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-300 hover:text-white transition-all">Wind</button>
+                    </div>
+                </div>
+                <div class="relative w-full h-64 sm:h-72">
+                    <canvas id="hourly-chart"></canvas>
+                </div>
+            </section>
+
+            <!-- 4. 7-Tage-Vorhersage -->
+            <section class="weather-card rounded-2xl p-5 sm:p-6">
+                <div class="mb-4">
+                    <h2 class="text-base font-semibold text-white">7-Tage-Vorhersage</h2>
+                    <p class="text-xs text-neutral-400">Min/Max-Temperaturen &amp; Niederschlagswahrscheinlichkeit</p>
+                </div>
+                <div id="daily-forecast-list" class="divide-y divide-white/5">
+                    <!-- Wird per JavaScript befüllt -->
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- Footer: Transparenz & Quellen -->
+    <footer class="border-t border-white/5 bg-anthracite-900/60 mt-8">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-neutral-400">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span class="text-neutral-300 font-medium">Quelle:</span>
+                <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" class="text-amberwarm-300 hover:underline">Open-Meteo Open-Source API</a>
+                <span>· Modelle: DWD ICON / ECMWF Open Data</span>
+                <span>· Kein API-Key erforderlich</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <span>Letzter Abruf: <strong id="last-updated" class="text-neutral-200">--:--:--</strong></span>
+                <button onclick="openAssumptionsModal()" class="text-sage-300 hover:underline">Annahmen &amp; Logik</button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Modal: Annahmen & Schwellenwerte -->
+    <div id="assumptions-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeAssumptionsModal()">
+        <div class="weather-card rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4">
+            <div class="flex items-start justify-between border-b border-white/10 pb-3">
+                <div>
+                    <h3 class="text-base font-semibold text-white">Transparenz: Annahmen der Aktivitäts-Scores</h3>
+                    <p class="text-xs text-neutral-400 mt-0.5">Alle Bewertungen werden live im Browser aus den Open-Meteo-Werten berechnet.</p>
+                </div>
+                <button onclick="closeAssumptionsModal()" class="p-1.5 rounded-lg hover:bg-anthracite-800 text-neutral-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="space-y-3 text-xs text-neutral-300 leading-relaxed">
+                <div class="p-3 rounded-xl bg-anthracite-850 border border-white/5">
+                    <strong class="text-sage-300">Laufen (Halbmarathon-Training):</strong> Startwert 10/10. Ideal bei 5–15 °C. Abzüge bei Kälte (&lt; 5 °C, Glätterisiko ab ≤ 1 °C bei Nässe), Wärme (&gt; 20 °C / &gt; 25 °C Hitzerisiko), Regenwahrscheinlichkeit (&gt; 30 % / &gt; 60 %) sowie starkem Wind (&gt; 25 km/h).
+                </div>
+                <div class="p-3 rounded-xl bg-anthracite-850 border border-white/5">
+                    <strong class="text-amberwarm-300">Fahrrad-Pendeln (Nordstadt ↔ Linden-Nord):</strong> Startwert 10/10. Bewertet primär Regenwahrscheinlichkeit und Böen-Spitzen (explizite Warnung ab <strong>30 km/h Böen</strong>). Zusätzliche Abzüge bei Frost oder starkem Wind.
+                </div>
+                <div class="p-3 rounded-xl bg-anthracite-850 border border-white/5">
+                    <strong class="text-amberwarm-300">Fotografie (Fujifilm / Street &amp; Night):</strong> Goldene Stunde wird angenähert als ca. 45 Min. nach Sonnenaufgang bzw. vor Sonnenuntergang; Blaue Stunde als ca. 35 Min. nach Sonnenuntergang (aus Open-Meteo <code>sunrise</code> / <code>sunset</code>). Bewölkung zwischen 30–75 % gilt als optimal für dramatisches Licht; Regen &gt; 40 % gibt Punktabzug wegen Kameraschutz.
+                </div>
+                <div class="p-3 rounded-xl bg-anthracite-850 border border-white/5">
+                    <strong class="text-sage-300">Kitesurfen (Steinhuder Meer):</strong> Nutzt die Live-Winddaten für 52.456, 9.335 (Umrechnung: <code>km/h ÷ 1.852 = Knoten</code>). Einstufung: &lt; 10 kt Flaute, 10–14 kt Leichtwind, 14–22 kt Ideal, 22–28 kt Starkwind, &gt; 28 kt Sturm/Warnung. Böen-Faktor = Böen ÷ Grundwind.
+                </div>
+                <div class="p-3 rounded-xl bg-anthracite-850 border border-white/5">
+                    <strong class="text-amberwarm-300">Balkon / Sonne:</strong> Empfiehlt den Balkon ab ≥ 18 °C, geringer bis mittlerer Bewölkung (&lt; 65 %) und geringem Regenrisiko (&lt; 25 %).
+                </div>
+            </div>
+            <div class="pt-2 flex justify-end">
+                <button onclick="closeAssumptionsModal()" class="px-4 py-2 rounded-xl bg-amberwarm-400 text-anthracite-950 text-xs font-semibold hover:bg-amberwarm-300 transition-colors">
+                    Verstanden
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Konfiguration & Standorte ---
+        const LOCATIONS = {
+            hannover: {
+                key: 'hannover',
+                name: 'Hannover-Nordstadt',
+                sub: 'Nordstadt / Linden-Nord',
+                lat: 52.385,
+                lon: 9.718
+            },
+            steinhude: {
+                key: 'steinhude',
+                name: 'Steinhuder Meer',
+                sub: 'Kitesurf-Spot (Nordufer)',
+                lat: 52.456,
+                lon: 9.335
+            }
+        };
+
+        let activeLocationKey = 'hannover';
+        let weatherData = { hannover: null, steinhude: null };
+        let currentChartMode = 'temp';
+        let hourlyChartInstance = null;
+
+        // --- WMO Weather Codes (Open-Meteo) ins Deutsche ---
+        function getWmoInfo(code) {
+            const map = {
+                0: { label: 'Klarer Himmel', icon: 'sun' },
+                1: { label: 'Überwiegend klar', icon: 'sun' },
+                2: { label: 'Teilweise bewölkt', icon: 'cloud-sun' },
+                3: { label: 'Bedeckt', icon: 'cloud' },
+                45: { label: 'Nebel', icon: 'cloud-fog' },
+                48: { label: 'Reifnebel', icon: 'cloud-fog' },
+                51: { label: 'Leichter Nieselregen', icon: 'cloud-drizzle' },
+                53: { label: 'Mäßiger Nieselregen', icon: 'cloud-drizzle' },
+                55: { label: 'Starker Nieselregen', icon: 'cloud-drizzle' },
+                56: { label: 'Gefrierender Nieselregen', icon: 'cloud-hail' },
+                57: { label: 'Dichter gefr. Nieselregen', icon: 'cloud-hail' },
+                61: { label: 'Leichter Regen', icon: 'cloud-rain' },
+                63: { label: 'Mäßiger Regen', icon: 'cloud-rain' },
+                65: { label: 'Starker Regen', icon: 'cloud-rain-wind' },
+                66: { label: 'Leichter gefr. Regen', icon: 'cloud-hail' },
+                67: { label: 'Starker gefr. Regen', icon: 'cloud-hail' },
+                71: { label: 'Leichter Schneefall', icon: 'snowflake' },
+                73: { label: 'Mäßiger Schneefall', icon: 'snowflake' },
+                75: { label: 'Starker Schneefall', icon: 'snowflake' },
+                77: { label: 'Schneegriesel', icon: 'snowflake' },
+                80: { label: 'Leichte Regenschauer', icon: 'cloud-rain' },
+                81: { label: 'Mäßige Regenschauer', icon: 'cloud-rain' },
+                82: { label: 'Starke Regenschauer', icon: 'cloud-rain-wind' },
+                85: { label: 'Leichte Schneeschauer', icon: 'snowflake' },
+                86: { label: 'Starke Schneeschauer', icon: 'snowflake' },
+                95: { label: 'Gewitter', icon: 'cloud-lightning' },
+                96: { label: 'Gewitter mit Hagel', icon: 'cloud-lightning' },
+                99: { label: 'Starkes Gewitter mit Hagel', icon: 'cloud-lightning' }
+            };
+            return map[code] || { label: 'Wechselhaft', icon: 'cloud' };
+        }
+
+        function degToCompass(deg) {
+            const dirs = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+            return dirs[Math.round(deg / 22.5) % 16];
+        }
+
+        function kmhToKnots(kmh) {
+            return kmh / 1.852;
+        }
+
+        function formatTime(isoString) {
+            if (!isoString) return '--:--';
+            const d = new Date(isoString);
+            return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function addMinutes(isoString, minutes) {
+            const d = new Date(isoString);
+            d.setMinutes(d.getMinutes() + minutes);
+            return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // --- Open-Meteo API Abruf ---
+        function buildApiUrl(lat, lon) {
+            const params = new URLSearchParams({
+                latitude: lat,
+                longitude: lon,
+                current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+                hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,uv_index',
+                daily: 'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max',
+                timezone: 'Europe/Berlin',
+                forecast_days: '7'
+            });
+            return `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
+        }
+
+        async function fetchAllWeather() {
+            const refreshIcon = document.getElementById('refresh-icon');
+            const errorBanner = document.getElementById('error-banner');
+            refreshIcon.classList.add('spin-slow');
+            errorBanner.classList.add('hidden');
+
+            try {
+                const [resHan, resSte] = await Promise.all([
+                    fetch(buildApiUrl(LOCATIONS.hannover.lat, LOCATIONS.hannover.lon)),
+                    fetch(buildApiUrl(LOCATIONS.steinhude.lat, LOCATIONS.steinhude.lon))
+                ]);
+
+                if (!resHan.ok || !resSte.ok) {
+                    throw new Error(`HTTP-Fehler (${resHan.status} / ${resSte.status})`);
+                }
+
+                weatherData.hannover = await resHan.json();
+                weatherData.steinhude = await resSte.json();
+
+                document.getElementById('loading-state').classList.add('hidden');
+                document.getElementById('dashboard-content').classList.remove('hidden');
+
+                const now = new Date();
+                document.getElementById('last-updated').textContent = now.toLocaleTimeString('de-DE', {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+
+                renderDashboard();
+            } catch (err) {
+                console.error('Fehler beim Laden der Wetterdaten:', err);
+                document.getElementById('loading-state').classList.add('hidden');
+                document.getElementById('error-message').textContent =
+                    `Open-Meteo API konnte nicht geladen werden (${err.message}). Es werden keine erfundenen Demo-Daten angezeigt.`;
+                errorBanner.classList.remove('hidden');
+            } finally {
+                refreshIcon.classList.remove('spin-slow');
+            }
+        }
+
+        // --- Standort wechseln ---
+        function switchLocation(key) {
+            if (!LOCATIONS[key]) return;
+            activeLocationKey = key;
+
+            const btnHan = document.getElementById('btn-loc-hannover');
+            const btnSte = document.getElementById('btn-loc-steinhude');
+
+            if (key === 'hannover') {
+                btnHan.classList.add('tab-active');
+                btnHan.classList.remove('text-neutral-300');
+                btnSte.classList.remove('tab-active');
+                btnSte.classList.add('text-neutral-300');
+            } else {
+                btnSte.classList.add('tab-active');
+                btnSte.classList.remove('text-neutral-300');
+                btnHan.classList.remove('tab-active');
+                btnHan.classList.add('text-neutral-300');
+            }
+
+            if (weatherData[key]) {
+                renderDashboard();
+            }
+        }
+
+        // --- Finde den Index der aktuellen Stunde im hourly-Array ---
+        function getCurrentHourIndex(data) {
+            const currentHourIso = data.current.time.slice(0, 13);
+            const idx = data.hourly.time.findIndex(t => t.startsWith(currentHourIso));
+            return idx >= 0 ? idx : 0;
+        }
+
+        // --- Dashboard rendern ---
+        function renderDashboard() {
+            const loc = LOCATIONS[activeLocationKey];
+            const data = weatherData[activeLocationKey];
+            if (!data) return;
+
+            const cur = data.current;
+            const hourIdx = getCurrentHourIndex(data);
+            const wmo = getWmoInfo(cur.weather_code);
+            const uvCurrent = data.hourly.uv_index[hourIdx] ?? 0;
+            const precipProb = data.hourly.precipitation_probability[hourIdx] ?? 0;
+
+            // Hero-Bereich
+            document.getElementById('current-location-name').textContent = loc.name;
+            document.getElementById('chart-location-label').textContent = loc.name;
+            document.getElementById('current-temp').textContent = `${Math.round(cur.temperature_2m)}°`;
+            document.getElementById('current-condition').textContent = wmo.label;
+            document.getElementById('current-apparent').textContent = `${Math.round(cur.apparent_temperature)}°C`;
+            document.getElementById('today-minmax').textContent = `${Math.round(data.daily.temperature_2m_min[0])}° / ${Math.round(data.daily.temperature_2m_max[0])}°`;
+            document.getElementById('current-cloud').textContent = `${cur.cloud_cover}%`;
+
+            const iconBox = document.getElementById('current-weather-icon');
+            iconBox.innerHTML = `<i data-lucide="${wmo.icon}" class="w-9 h-9"></i>`;
+
+            // Sonnenzeiten
+            const sunrise = data.daily.sunrise[0];
+            const sunset = data.daily.sunset[0];
+            document.getElementById('sun-rise').textContent = formatTime(sunrise);
+            document.getElementById('sun-set').textContent = formatTime(sunset);
+
+            // Goldene & Blaue Stunde (berechnet aus sunrise/sunset)
+            const goldenAm = `${formatTime(sunrise)}–${addMinutes(sunrise, 45)}`;
+            const goldenPm = `${addMinutes(sunset, -45)}–${formatTime(sunset)}`;
+            const bluePm = `${formatTime(sunset)}–${addMinutes(sunset, 35)}`;
+            document.getElementById('quick-golden').textContent = goldenPm;
+            document.getElementById('quick-blue').textContent = bluePm;
+
+            // Wind & Kompass
+            document.getElementById('current-wind').textContent = Math.round(cur.wind_speed_10m);
+            document.getElementById('current-gusts').textContent = Math.round(cur.wind_gusts_10m);
+            document.getElementById('current-wind-dir').textContent = `${degToCompass(cur.wind_direction_10m)} (${cur.wind_direction_10m}°)`;
+            document.getElementById('current-wind-knots').textContent = kmhToKnots(cur.wind_speed_10m).toFixed(1);
+            // Kompass-Pfeil zeigt, wohin der Wind weht (direction + 180)
+            document.getElementById('wind-arrow').style.transform = `rotate(${cur.wind_direction_10m + 180}deg)`;
+
+            // Niederschlag
+            document.getElementById('current-precip-prob').textContent = precipProb;
+            document.getElementById('current-precip').textContent = `${cur.precipitation.toFixed(1)} mm`;
+
+            // Luftfeuchte
+            document.getElementById('current-humidity').textContent = cur.relative_humidity_2m;
+            document.getElementById('humidity-desc').textContent =
+                cur.relative_humidity_2m > 80 ? 'Sehr feucht' : cur.relative_humidity_2m < 40 ? 'Eher trocken' : 'Angenehm';
+
+            // Luftdruck
+            document.getElementById('current-pressure').textContent = Math.round(cur.surface_pressure);
+
+            // UV
+            document.getElementById('current-uv').textContent = uvCurrent.toFixed(1);
+            document.getElementById('uv-desc').textContent =
+                uvCurrent >= 6 ? 'Hoch – Schutz nötig' : uvCurrent >= 3 ? 'Mäßig' : 'Niedrig';
+
+            // Aktivitäts-Scores rendern (Hannover für Alltag, Steinhude für Kiten)
+            renderActivityScores(goldenAm, goldenPm, bluePm);
+
+            // Chart & 7-Tage-Vorhersage
+            renderHourlyChart(data, hourIdx);
+            renderDailyForecast(data);
+
+            // Icons neu initialisieren
+            lucide.createIcons();
+        }
+
+        // --- Farb-Helper für Score-Badges ---
+        function setBadgeStyle(el, score, max = 10) {
+            el.className = 'px-2.5 py-1 rounded-full text-xs font-semibold border ';
+            const ratio = score / max;
+            if (ratio >= 0.75) {
+                el.className += 'bg-sage-400/20 text-sage-300 border-sage-400/30';
+            } else if (ratio >= 0.45) {
+                el.className += 'bg-amberwarm-400/20 text-amberwarm-300 border-amberwarm-400/30';
+            } else {
+                el.className += 'bg-red-500/20 text-red-300 border-red-500/30';
+            }
+        }
+
+        // --- Personalisierte Aktivitäts-Scores ---
+        function renderActivityScores(goldenAm, goldenPm, bluePm) {
+            const han = weatherData.hannover;
+            const ste = weatherData.steinhude;
+            if (!han || !ste) return;
+
+            const hIdx = getCurrentHourIndex(han);
+            const c = han.current;
+            const temp = c.temperature_2m;
+            const wind = c.wind_speed_10m;
+            const gusts = c.wind_gusts_10m;
+            const clouds = c.cloud_cover;
+            const rainProb = han.hourly.precipitation_probability[hIdx] ?? 0;
+
+            // 1. Laufen (Halbmarathon-Training)
+            let runScore = 10;
+            const runNotes = [];
+            if (temp >= 5 && temp <= 15) {
+                runNotes.push(`Ideale Lauftemperatur (${Math.round(temp)} °C)`);
+            } else if (temp < 5) {
+                runScore -= temp <= 0 ? 3 : 1;
+                runNotes.push(temp <= 1 && rainProb > 25 ? 'Kalt mit Glätterisiko' : `Kühl (${Math.round(temp)} °C) – warm einlaufen`);
+            } else if (temp > 15 && temp <= 22) {
+                runScore -= 1;
+                runNotes.push(`Leicht warm (${Math.round(temp)} °C)`);
+            } else {
+                runScore -= 4;
+                runNotes.push(`Hitzerisiko (${Math.round(temp)} °C) – Tempo anpassen`);
+            }
+            if (rainProb > 60) { runScore -= 3; runNotes.push('hohe Regenwahrscheinlichkeit'); }
+            else if (rainProb > 30) { runScore -= 1; runNotes.push('möglicher Regen'); }
+            if (wind > 25) { runScore -= 2; runNotes.push('spürbarer Wind'); }
+            runScore = Math.max(1, Math.min(10, runScore));
+            const runBadge = document.getElementById('score-run-badge');
+            runBadge.textContent = `${runScore}/10`;
+            setBadgeStyle(runBadge, runScore);
+            document.getElementById('score-run-reason').textContent = runNotes.join(' · ') + '.';
+
+            // 2. Fahrrad-Pendeln (Nordstadt <-> Linden-Nord)
+            let bikeScore = 10;
+            const bikeNotes = [];
+            if (gusts >= 30) {
+                bikeScore -= gusts >= 45 ? 4 : 2;
+                bikeNotes.push(`Böen-Warnung (${Math.round(gusts)} km/h)`);
+            } else {
+                bikeNotes.push('Ruhiger Wind auf der Strecke');
+            }
+            if (rainProb > 50) { bikeScore -= 3; bikeNotes.push(`Regenrisiko ${rainProb} % – Regenjacke einpacken`); }
+            else if (rainProb > 20) { bikeScore -= 1; bikeNotes.push(`leichte Schauer möglich (${rainProb} %)`); }
+            else { bikeNotes.push('trocken'); }
+            if (temp <= 1) { bikeScore -= 2; bikeNotes.push('Vorsicht vor Glätte'); }
+            bikeScore = Math.max(1, Math.min(10, bikeScore));
+            const bikeBadge = document.getElementById('score-bike-badge');
+            bikeBadge.textContent = `${bikeScore}/10`;
+            setBadgeStyle(bikeBadge, bikeScore);
+            document.getElementById('score-bike-reason').textContent = bikeNotes.join(' · ') + '.';
+
+            // 3. Kitesurfen (Steinhuder Meer – immer Live-Daten von Steinhude!)
+            const sc = ste.current;
+            const kiteKt = kmhToKnots(sc.wind_speed_10m);
+            const kiteGustsKt = kmhToKnots(sc.wind_gusts_10m);
+            const gustFactor = sc.wind_speed_10m > 0 ? (sc.wind_gusts_10m / sc.wind_speed_10m).toFixed(2) : '–';
+            let kiteLabel = 'Flaute';
+            let kiteScore = 2;
+            let kiteText = `Zu wenig Wind (${kiteKt.toFixed(1)} kt) für ein entspanntes Kiten.`;
+            if (kiteKt >= 10 && kiteKt < 14) {
+                kiteLabel = 'Leichtwind'; kiteScore = 6;
+                kiteText = `Leichtwind-Bedingungen (${kiteKt.toFixed(1)} kt) – großes Tuch oder Foil nötig.`;
+            } else if (kiteKt >= 14 && kiteKt <= 22) {
+                kiteLabel = 'Ideal'; kiteScore = 10;
+                kiteText = `Top-Bedingungen am Steinhuder Meer mit ${kiteKt.toFixed(1)} kt Grundwind aus ${degToCompass(sc.wind_direction_10m)}.`;
+            } else if (kiteKt > 22 && kiteKt <= 28) {
+                kiteLabel = 'Starkwind'; kiteScore = 7;
+                kiteText = `Kräftiger Wind (${kiteKt.toFixed(1)} kt) – kleiner Kite und Erfahrung empfohlen.`;
+            } else if (kiteKt > 28) {
+                kiteLabel = 'Sturm!'; kiteScore = 2;
+                kiteText = `Sehr starker Wind (${kiteKt.toFixed(1)} kt, Böen ${kiteGustsKt.toFixed(1)} kt) – Sicherheitswarnung.`;
+            }
+            const kiteBadge = document.getElementById('score-kite-badge');
+            kiteBadge.textContent = kiteLabel;
+            setBadgeStyle(kiteBadge, kiteScore);
+            document.getElementById('kite-wind-kt').textContent = `${kiteKt.toFixed(1)} kt`;
+            document.getElementById('kite-gusts-kt').textContent = `${kiteGustsKt.toFixed(1)} kt`;
+            document.getElementById('score-kite-reason').textContent = kiteText;
+            document.getElementById('kite-gust-ratio').textContent = `Böen-Faktor: ${gustFactor}x`;
+
+            // 4. Fotografie (Fujifilm / Street & Night)
+            let photoScore = 10;
+            const photoNotes = [];
+            if (clouds >= 30 && clouds <= 75) {
+                photoNotes.push(`Spannendes Wolkenbild (${clouds} %) für Street & Kontraste`);
+            } else if (clouds < 30) {
+                photoScore -= 1;
+                photoNotes.push(`Sehr klar (${clouds} % Wolken) – hartes Mittagslicht, top zur Blauen Stunde`);
+            } else {
+                photoScore -= 1;
+                photoNotes.push(`Stark bedeckt (${clouds} %) – weiches Licht, wenig Sonne`);
+            }
+            if (rainProb > 40) {
+                photoScore -= 3;
+                photoNotes.push('Regenrisiko – Fujifilm-Wetterabdichtung bzw. Schutz bedenken');
+            } else {
+                photoNotes.push('trockene Kamera-Bedingungen');
+            }
+            photoScore = Math.max(1, Math.min(10, photoScore));
+            const photoBadge = document.getElementById('score-photo-badge');
+            photoBadge.textContent = `${photoScore}/10`;
+            setBadgeStyle(photoBadge, photoScore);
+            document.getElementById('score-photo-reason').textContent = photoNotes.join(' · ') + '.';
+            document.getElementById('photo-golden-am').textContent = goldenAm;
+            document.getElementById('photo-golden-pm').textContent = goldenPm;
+            document.getElementById('photo-blue-pm').textContent = bluePm;
+            document.getElementById('photo-clouds').textContent = `${clouds}%`;
+
+            // 5. Balkon / Sonne
+            const balBadge = document.getElementById('score-balcony-badge');
+            let balText = '';
+            let balLabel = 'Eher nein';
+            let balScore = 2;
+            if (temp >= 18 && clouds < 65 && rainProb < 25) {
+                balLabel = 'Lohnt sich'; balScore = 9;
+                balText = `Angenehme ${Math.round(temp)} °C und genug Sonne (${clouds} % Wolken) – perfekt für einen Kaffee draußen.`;
+            } else if (temp >= 14 && clouds < 50 && rainProb < 20) {
+                balLabel = 'Mit Jacke'; balScore = 6;
+                balText = `Sonnig (${clouds} % Wolken), aber mit ${Math.round(temp)} °C noch etwas frisch.`;
+            } else {
+                balLabel = 'Drinnen bleiben'; balScore = 2;
+                balText = `Mit ${Math.round(temp)} °C, ${clouds} % Bewölkung und ${rainProb} % Regenrisiko aktuell kein Balkonwetter.`;
+            }
+            balBadge.textContent = balLabel;
+            setBadgeStyle(balBadge, balScore);
+            document.getElementById('score-balcony-reason').textContent = balText;
+        }
+
+        // --- Interaktiver 24h-Chart (Chart.js) ---
+        function updateChartMode(mode) {
+            currentChartMode = mode;
+            ['temp', 'rain', 'wind'].forEach(m => {
+                const btn = document.getElementById(`chart-btn-${m}`);
+                if (m === mode) {
+                    btn.classList.add('tab-active');
+                    btn.classList.remove('text-neutral-300');
+                } else {
+                    btn.classList.remove('tab-active');
+                    btn.classList.add('text-neutral-300');
+                }
+            });
+            const data = weatherData[activeLocationKey];
+            if (data) renderHourlyChart(data, getCurrentHourIndex(data));
+        }
+
+        function renderHourlyChart(data, startIdx) {
+            const ctx = document.getElementById('hourly-chart').getContext('2d');
+            const sliceEnd = startIdx + 24;
+            const labels = data.hourly.time.slice(startIdx, sliceEnd).map(t => t.slice(11, 16) + 'h');
+
+            let dataset = {};
+            let yLabel = '';
+            if (currentChartMode === 'temp') {
+                dataset = {
+                    label: 'Temperatur (°C)',
+                    data: data.hourly.temperature_2m.slice(startIdx, sliceEnd),
+                    borderColor: '#D9A154',
+                    backgroundColor: 'rgba(217, 161, 84, 0.14)',
+                    fill: true,
+                    tension: 0.4,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                    borderWidth: 2.5
+                };
+                yLabel = '°C';
+            } else if (currentChartMode === 'rain') {
+                dataset = {
+                    label: 'Regenwahrscheinlichkeit (%)',
+                    data: data.hourly.precipitation_probability.slice(startIdx, sliceEnd),
+                    borderColor: '#7D9E85',
+                    backgroundColor: 'rgba(125, 158, 133, 0.2)',
+                    fill: true,
+                    tension: 0.35,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                    borderWidth: 2.5
+                };
+                yLabel = '%';
+            } else {
+                dataset = {
+                    label: activeLocationKey === 'steinhude' ? 'Wind (kt)' : 'Wind (km/h)',
+                    data: data.hourly.wind_speed_10m.slice(startIdx, sliceEnd).map(v =>
+                        activeLocationKey === 'steinhude' ? Number(kmhToKnots(v).toFixed(1)) : v
+                    ),
+                    borderColor: '#A3BEA9',
+                    backgroundColor: 'rgba(163, 190, 169, 0.16)',
+                    fill: true,
+                    tension: 0.35,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                    borderWidth: 2.5
+                };
+                yLabel = activeLocationKey === 'steinhude' ? ' kt' : ' km/h';
+            }
+
+            if (hourlyChartInstance) {
+                hourlyChartInstance.destroy();
+            }
+
+            hourlyChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: { labels, datasets: [dataset] },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#1D1F23',
+                            borderColor: 'rgba(255,255,255,0.1)',
+                            borderWidth: 1,
+                            titleColor: '#ECEEF2',
+                            bodyColor: '#E8BC7C',
+                            padding: 10,
+                            callbacks: {
+                                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y}${yLabel}`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(255,255,255,0.04)' },
+                            ticks: { color: '#9CA3AF', maxRotation: 0, autoSkip: true, maxTicksLimit: 8 }
+                        },
+                        y: {
+                            grid: { color: 'rgba(255,255,255,0.05)' },
+                            ticks: {
+                                color: '#9CA3AF',
+                                callback: (val) => `${val}${yLabel}`
+                            },
+                            suggestedMin: currentChartMode === 'rain' ? 0 : undefined,
+                            suggestedMax: currentChartMode === 'rain' ? 100 : undefined
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- 7-Tage-Vorhersage ---
+        function renderDailyForecast(data) {
+            const container = document.getElementById('daily-forecast-list');
+            container.innerHTML = '';
+
+            const days = data.daily.time;
+            for (let i = 0; i < days.length; i++) {
+                const dateObj = new Date(days[i] + 'T12:00:00');
+                const dayName = i === 0 ? 'Heute' : i === 1 ? 'Morgen' : dateObj.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+                const wmo = getWmoInfo(data.daily.weather_code[i]);
+                const tMin = Math.round(data.daily.temperature_2m_min[i]);
+                const tMax = Math.round(data.daily.temperature_2m_max[i]);
+                const rainProb = data.daily.precipitation_probability_max[i] ?? 0;
+                const rainSum = (data.daily.precipitation_sum[i] ?? 0).toFixed(1);
+
+                const row = document.createElement('div');
+                row.className = 'py-3 flex items-center justify-between gap-3 text-sm';
+                row.innerHTML = `
+                    <div class="w-24 sm:w-28 font-medium text-neutral-200">${dayName}</div>
+                    <div class="flex items-center gap-2.5 flex-1">
+                        <i data-lucide="${wmo.icon}" class="w-5 h-5 text-amberwarm-300 shrink-0"></i>
+                        <span class="text-xs text-neutral-400 hidden sm:inline truncate">${wmo.label}</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 text-xs text-sage-300 w-20 justify-end">
+                        <i data-lucide="droplet" class="w-3.5 h-3.5"></i>
+                        <span>${rainProb}%</span>
+                        <span class="text-neutral-500 hidden md:inline">(${rainSum}mm)</span>
+                    </div>
+                    <div class="w-24 text-right font-medium tabular-nums">
+                        <span class="text-neutral-400">${tMin}°</span>
+                        <span class="text-neutral-600 mx-1">/</span>
+                        <span class="text-white">${tMax}°</span>
+                    </div>
+                `;
+                container.appendChild(row);
+            }
+        }
+
+        // --- Modal-Steuerung ---
+        function openAssumptionsModal() {
+            document.getElementById('assumptions-modal').classList.remove('hidden');
+        }
+        function closeAssumptionsModal() {
+            document.getElementById('assumptions-modal').classList.add('hidden');
+        }
+
+        // --- Initialer Start ---
+        window.addEventListener('load', () => {
+            lucide.createIcons();
+            fetchAllWeather();
+        });
+    </script>
+</body>
+</html>
